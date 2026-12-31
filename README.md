@@ -2,11 +2,12 @@
 
 这个项目让 bot 在本机 CubeSandbox 里跑一条命令，并把结果拿回来。示例业务是：检查集群健康，从就绪模板创建 sandbox，执行一条命令，返回 stdout、stderr 和退出码，然后删除 sandbox。命令失败时也会删除。
 
-代码面向 GitHub 仓库 `witzwp/orca-cubesandbox`。示例业务由一个新建的专用 bot 执行。插件仍需所有者批准后，Orca 才会安装它。
+代码面向 GitHub 仓库 `witzwp/orca-cubesandbox`。示例业务由专门的 CubeSandbox bot 通过本插件的 MCP 工具执行。
 
 ## 目录
 
 - `orca-plugin.json`：Orca 插件清单，通过 `contributes.mcpServers` 提供本地 stdio MCP 服务
+- `mcp/launch.py`：从插件目录启动 MCP 服务，不依赖 agent 的当前工作目录
 - `mcp/server.py`：MCP 服务，工具为 `cubesandbox_health` 和 `cubesandbox_run_command`
 - `caller.py`：不安装插件也能跑同样业务的调用脚本
 - `lib/cubesandbox.py`：调用 CubeAPI 和 CubeProxy 的本地客户端
@@ -30,7 +31,7 @@
 
 ## bot 怎么调用
 
-专用 bot 执行示例业务：在 sandbox 里跑一条命令并返回结果。插件还没安装时，直接跑调用脚本：
+专用 bot 执行示例业务：在 sandbox 里跑一条命令并返回结果。插件还没装好时，直接跑调用脚本：
 
 ```sh
 python3 caller.py
@@ -39,12 +40,12 @@ python3 caller.py 'uname -a'
 
 脚本把结果打成 JSON，默认命令是 `uname -a`。
 
-所有者批准并安装插件后，Orca 启动的 agent 会看到 MCP 工具：
+插件安装后，打开了 Your MCP servers 的 agent 会看到：
 
 - `cubesandbox_health`
 - `cubesandbox_run_command`，参数 `command` 可选，默认 `uname -a`
 
-MCP 服务自己从环境读取 API 地址和 key。清单里的 `env` 不含密钥。
+MCP 服务自己从环境读取 API 地址和 key。清单里的 `env` 不含密钥。启动命令不依赖当前工作目录，并同时支持按行分隔的 JSON 和 Content-Length 两种 stdio 帧格式。
 
 ## 本地检查
 
@@ -53,4 +54,4 @@ MCP 服务自己从环境读取 API 地址和 key。清单里的 `env` 不含密
 python3 caller.py
 ```
 
-插件安装前仍需所有者批准。在那之前不要运行 `orca plugin install`、`orca plugin dev load` 或任何 `--approve`。
+插件文件变更后，需要所有者重新批准，Orca 才会安装新版本。

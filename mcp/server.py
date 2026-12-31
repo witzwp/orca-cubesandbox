@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "lib"))
 from cubesandbox import DEFAULT_COMMAND, CubeSandboxError, health, run_command  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "cubesandbox", "version": "0.1.0"}
+SERVER_INFO = {"name": "cubesandbox", "version": "0.1.1"}
 
 TOOLS = [
     {
@@ -45,20 +45,23 @@ TOOLS = [
     },
 ]
 
+_FRAMING = None
 
-def _read_message() -> dict | None:
+
+def _read_content_length_body(first_line: bytes) -> dict | None:
     headers = {}
+    line = first_line
     while True:
-        line = sys.stdin.buffer.readline()
-        if not line:
-            return None
         if line in (b"\r\n", b"\n"):
             break
         decoded = line.decode("utf-8")
         if ":" not in decoded:
-            continue
+            return None
         key, value = decoded.split(":", 1)
         headers[key.strip().lower()] = value.strip()
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
     length = int(headers.get("content-length") or "0")
     if length <= 0:
         return None
@@ -68,10 +71,29 @@ def _read_message() -> dict | None:
     return json.loads(body.decode("utf-8"))
 
 
+def _read_message() -> dict | None:
+    global _FRAMING
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            continue
+        if _FRAMING is None:
+            stripped = line.lstrip()
+            _FRAMING = "ndjson" if stripped.startswith((b"{", b"[")) else "cl"
+        if _FRAMING == "ndjson":
+            return json.loads(line.decode("utf-8"))
+        return _read_content_length_body(line)
+
+
 def _write_message(message: dict) -> None:
     body = json.dumps(message, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body))
-    sys.stdout.buffer.write(body)
+    if _FRAMING == "cl":
+        sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body))
+        sys.stdout.buffer.write(body)
+    else:
+        sys.stdout.buffer.write(body + b"\n")
     sys.stdout.buffer.flush()
 
 

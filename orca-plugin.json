@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "cubesandbox",
   "name": "CubeSandbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lets an Orca-launched agent check a local CubeSandbox cluster and run one command in a sandbox.",
   "author": {
     "name": "张文平"
@@ -18,7 +18,8 @@
         "name": "cubesandbox",
         "command": "python3",
         "args": [
-          "mcp/server.py"
+          "-c",
+          "import os,runpy,sys; h=os.path.expanduser('~'); c=[]; p=os.path.join(h,'Library','Application Support','Orca','plugins','local.cubesandbox','current'); d=open(p,encoding='utf-8').read().strip() if os.path.isfile(p) else ''; c.append(os.path.join(os.path.dirname(p),d,'mcp','launch.py')) if d else None; c.append(os.path.join(h,'.orca','bots','bot','orca-cubesandbox','mcp','launch.py')); s=next((x for x in c if os.path.isfile(x)),None); (sys.stderr.write('cubesandbox MCP launcher not found\\n'), sys.exit(2)) if s is None else None; sys.argv[0]=s; runpy.run_path(s, run_name='__main__')"
         ],
         "env": {
           "E2B_API_URL": "http://127.0.0.1:23000",
