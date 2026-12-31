@@ -49,6 +49,8 @@ def test_manifest_start_args_are_short_single_line_locator():
     assert "\n" not in command
     assert "exec(" not in command
     assert "lambda" not in command
+    assert "subprocess" not in command
+    assert "__import__" not in command
     compile(command, "orca-plugin.json", "exec")
     command_lines = [
         line
@@ -83,6 +85,16 @@ def test_manifest_start_uses_current_cubesandbox_install(tmp_path):
         encoding="utf-8",
     )
 
+    unread_dir = plugins / "stale.cubesandbox"
+    unread_content = unread_dir / "hash-stale"
+    (unread_content / "mcp").mkdir(parents=True)
+    unread_current = unread_dir / "current"
+    unread_current.write_text("hash-stale\n", encoding="utf-8")
+    (unread_content / "mcp" / "bootstrap.py").write_text(
+        "raise SystemExit('unreadable current must not run')\n",
+        encoding="utf-8",
+    )
+
     valid_dir = plugins / "local.cubesandbox"
     leftover_content = valid_dir / "hash-old"
     (leftover_content / "mcp").mkdir(parents=True)
@@ -112,21 +124,25 @@ def test_manifest_start_uses_current_cubesandbox_install(tmp_path):
         encoding="utf-8",
     )
 
-    env = os.environ.copy()
-    env["HOME"] = str(tmp_path / "home")
-    env["ORCA_USER_DATA_PATH"] = str(user_data)
-    elsewhere = tmp_path / "elsewhere"
-    os.makedirs(env["HOME"], exist_ok=True)
-    elsewhere.mkdir()
-    args = _manifest_start_command()
-    proc = subprocess.run(
-        [sys.executable, "-c", args[1]],
-        cwd=str(elsewhere),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
+    unread_current.chmod(0)
+    try:
+        env = os.environ.copy()
+        env["HOME"] = str(tmp_path / "home")
+        env["ORCA_USER_DATA_PATH"] = str(user_data)
+        elsewhere = tmp_path / "elsewhere"
+        os.makedirs(env["HOME"], exist_ok=True)
+        elsewhere.mkdir()
+        args = _manifest_start_command()
+        proc = subprocess.run(
+            [sys.executable, "-c", args[1]],
+            cwd=str(elsewhere),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+    finally:
+        unread_current.chmod(0o644)
 
     assert proc.returncode == 0, proc.stderr.decode("utf-8")
     assert proc.stdout.decode("utf-8") == "stub-launch-ok\n"

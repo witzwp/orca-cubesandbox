@@ -2,13 +2,14 @@
 """Find the installed CubeSandbox plugin and start its MCP launcher.
 
 Orca stores MCP args as written and does not rewrite a relative script path
-to the plugin directory. The manifest therefore starts this file with a short
-single-line python3 -c locator that reads each plugin's current content hash
-and orca-plugin.json id. This module owns the robust unique-install search: it
-skips unreadable or incomplete neighbor plugins and leftover content hashes,
-reads each current orca-plugin.json id, selects the unique cubesandbox
-install, and runs that install's mcp/launch.py. The search does not depend on
-the agent working directory.
+to the plugin directory. The manifest therefore starts this file with a
+one-line python3 -c locator that selects plugin directories whose names end
+with .cubesandbox, reads only that directory's current content hash, and runs
+the current install's mcp/bootstrap.py. This module owns JSON id and
+uniqueness checks: it skips unreadable or incomplete neighbor plugins and
+leftover content hashes, reads each current orca-plugin.json id, selects the
+unique cubesandbox install, and runs that install's mcp/launch.py. The search
+does not depend on the agent working directory.
 """
 
 from __future__ import annotations
