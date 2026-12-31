@@ -92,3 +92,17 @@ orca plugin validate .
 ```
 
 Orca asks for approval before it loads a plugin that contributes MCP servers.
+
+## Development / CI
+
+The plugin runtime uses only the Python standard library. The same checks that GitHub Actions runs on every push and pull request to `main` can be run locally with Python 3.9 or 3.12:
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+python3 -m compileall -q caller.py lib mcp tests scripts
+ruff check .
+python3 -m pytest
+python3 scripts/check_commit_quality.py
+```
+
+CI uses Python 3.9 and 3.12. The checks fail on Python files that do not compile, ruff lint failures, unit test failures, an invalid plugin manifest, and committed files that look like secrets. Unit tests mock HTTP and do not need a live CubeSandbox cluster.
