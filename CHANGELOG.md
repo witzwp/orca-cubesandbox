@@ -7,8 +7,8 @@ All notable changes to this plugin are recorded here.
 Quality release for community open-source listing.
 
 - Add this repository's `CONTRIBUTING.md`, `SECURITY.md`, and `CHANGELOG.md`.
-- Move the MCP plugin finder out of the long `orca-plugin.json` `python3 -c` string and into `mcp/bootstrap.py`.
-- Keep a short single-line `python3 -c` in the manifest that finds `mcp/bootstrap.py` in Orca plugin directories and runs it.
+- Move the MCP plugin finder out of the `orca-plugin.json` start command and into `mcp/bootstrap.py`.
+- Use a readable single-line `python3 -c` in the manifest that finds `mcp/bootstrap.py` in Orca plugin directories and runs it, without `exec`.
 - Keep the MCP start path independent of the agent working directory, and keep `mcp/launch.py` working for a source checkout started by absolute path.
 - Add unit tests for the bootstrap finder: one match, no match, and multiple matches.
 - Add GitHub Actions CI, unit tests, ruff, and commit-quality checks.

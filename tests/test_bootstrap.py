@@ -6,6 +6,9 @@ import os
 import bootstrap
 import pytest
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFEST_PATH = os.path.join(ROOT, "orca-plugin.json")
+
 
 def _write_install(root, folder, plugin_id, hashname="contenthash"):
     plugin_dir = os.path.join(root, folder)
@@ -20,6 +23,17 @@ def _write_install(root, folder, plugin_id, hashname="contenthash"):
     with open(launch, "w", encoding="utf-8") as handle:
         handle.write("# launcher placeholder\n")
     return os.path.realpath(launch)
+
+
+def test_manifest_start_args_are_readable_single_line():
+    with open(MANIFEST_PATH, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    args = manifest["contributes"]["mcpServers"][0]["args"]
+    assert args[0] == "-c"
+    command = args[1]
+    assert "\n" not in command
+    assert "exec(" not in command
+    compile(command, "orca-plugin.json", "exec")
 
 
 def test_bootstrap_finder_one_match(tmp_path):

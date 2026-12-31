@@ -2,10 +2,11 @@
 """Find the installed CubeSandbox plugin and start its MCP launcher.
 
 Orca stores MCP args as written and does not rewrite a relative script path
-to the plugin directory. The manifest therefore starts this file with a short
-python3 -c finder. This module then looks through Orca plugin directories for
-the install whose orca-plugin.json id is cubesandbox and runs that install's
-mcp/launch.py. The search does not depend on the agent working directory.
+to the plugin directory. The manifest therefore starts this file with a
+readable single-line python3 -c command. This module then looks through Orca
+plugin directories for the install whose orca-plugin.json id is cubesandbox
+and runs that install's mcp/launch.py. The search does not depend on the
+agent working directory.
 """
 
 from __future__ import annotations
