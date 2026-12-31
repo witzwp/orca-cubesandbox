@@ -105,4 +105,4 @@ python3 -m pytest
 python3 scripts/check_commit_quality.py
 ```
 
-CI uses Python 3.9 and 3.12. The checks fail on Python files that do not compile, ruff lint failures, unit test failures, an invalid plugin manifest, and committed files that look like secrets. Unit tests mock HTTP and do not need a live CubeSandbox cluster.
+CI uses Python 3.9 on `ubuntu-22.04` and Python 3.12 on `ubuntu-latest`. The 3.9 job stays on Ubuntu 22.04 because current `ubuntu-latest` no longer provides CPython 3.9. The checks fail on Python files that do not compile, ruff lint failures, unit test failures, an invalid plugin manifest, and committed files that look like secrets. Unit tests mock HTTP and do not need a live CubeSandbox cluster.
