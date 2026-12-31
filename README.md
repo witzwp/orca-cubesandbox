@@ -68,7 +68,7 @@ The MCP server reads the API key from the environment. Tool arguments cannot car
 
 Health output includes the API URL that was checked.
 
-The MCP start command does not depend on the agent working directory. Orca stores MCP `args` as written and does not rewrite a relative script path to the plugin directory, and `orca plugin validate` rejects an `mcpServers` args entry that is not a single line. The manifest therefore uses a readable single-line `python3 -c` that finds `mcp/bootstrap.py` in Orca plugin directories and runs it. `mcp/bootstrap.py` then looks for the install whose `orca-plugin.json` `id` is `cubesandbox` and runs that install's `mcp/launch.py`. A source checkout can also be started with an absolute path to `mcp/launch.py`.
+The MCP start command does not depend on the agent working directory. Orca stores MCP `args` as written and does not rewrite a relative script path to the plugin directory, and `orca plugin validate` rejects an `mcpServers` args entry that is not a single line. The manifest therefore uses a readable single-line `python3 -c` that finds `mcp/bootstrap.py` in Orca plugin directories, skips broken neighbor plugins, and runs it. `mcp/bootstrap.py` then looks for the install whose `orca-plugin.json` `id` is `cubesandbox` and runs that install's `mcp/launch.py`. A source checkout can also be started with an absolute path to `mcp/launch.py`.
 
 The server accepts both newline-delimited JSON and Content-Length stdio framing.
 
