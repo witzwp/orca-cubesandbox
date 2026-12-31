@@ -68,7 +68,7 @@ The MCP server reads the API key from the environment. Tool arguments cannot car
 
 Health output includes the API URL that was checked.
 
-The MCP start command does not depend on the agent working directory. It looks through Orca's plugin directories for the install whose `orca-plugin.json` `id` is `cubesandbox`, then runs that install's `mcp/launch.py`. A source checkout can also be started with an absolute path to `mcp/launch.py`.
+The MCP start command does not depend on the agent working directory. Orca stores MCP `args` as written and does not rewrite a relative script path to the plugin directory, and `orca plugin validate` rejects an `mcpServers` args entry that is not a single line. The manifest therefore uses a short single-line `python3 -c` that finds `mcp/bootstrap.py` in Orca plugin directories and runs it. `mcp/bootstrap.py` then looks for the install whose `orca-plugin.json` `id` is `cubesandbox` and runs that install's `mcp/launch.py`. A source checkout can also be started with an absolute path to `mcp/launch.py`.
 
 The server accepts both newline-delimited JSON and Content-Length stdio framing.
 
@@ -95,14 +95,17 @@ Orca asks for approval before it loads a plugin that contributes MCP servers.
 
 ## Development / CI
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 The plugin runtime uses only the Python standard library. The same checks that GitHub Actions runs on every push and pull request to `main` can be run locally with Python 3.9 or 3.12:
 
 ```sh
 python3 -m pip install -r requirements-dev.txt
 python3 -m compileall -q caller.py lib mcp tests scripts
-ruff check .
+python3 -m ruff check .
 python3 -m pytest
 python3 scripts/check_commit_quality.py
+orca plugin validate .
 ```
 
 CI uses Python 3.9 on `ubuntu-22.04` and Python 3.12 on `ubuntu-latest`. The 3.9 job stays on Ubuntu 22.04 because current `ubuntu-latest` no longer provides CPython 3.9. The checks fail on Python files that do not compile, ruff lint failures, unit test failures, an invalid plugin manifest, and committed files that look like secrets. Unit tests mock HTTP and do not need a live CubeSandbox cluster.
