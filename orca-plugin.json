@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "id": "cubesandbox",
+  "name": "CubeSandbox",
+  "version": "0.1.0",
+  "description": "Lets an Orca-launched agent check a local CubeSandbox cluster and run one command in a sandbox.",
+  "author": {
+    "name": "张文平"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "declarative",
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "cubesandbox",
+        "command": "python3",
+        "args": [
+          "mcp/server.py"
+        ],
+        "env": {
+          "E2B_API_URL": "http://127.0.0.1:23000",
+          "CUBE_TEMPLATE_ID": "tpl-4649fc431a6f4ffe838591a0",
+          "CUBE_PROXY_URL": "http://127.0.0.1"
+        }
+      }
+    ]
+  }
+}
