@@ -1,13 +1,15 @@
 {
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "cubesandbox",
   "name": "CubeSandbox",
-  "version": "0.1.1",
-  "description": "Lets an Orca-launched agent check a local CubeSandbox cluster and run one command in a sandbox.",
+  "version": "0.2.0",
+  "description": "Lets an Orca-launched agent check a CubeSandbox cluster, list templates, and run one command in a sandbox.",
   "author": {
     "name": "张文平"
   },
   "license": "Apache-2.0",
+  "repository": "https://github.com/witzwp/orca-cubesandbox",
   "engines": {
     "orca": ">=1.4.276"
   },
@@ -19,13 +21,8 @@
         "command": "python3",
         "args": [
           "-c",
-          "import os,runpy,sys; h=os.path.expanduser('~'); c=[]; p=os.path.join(h,'Library','Application Support','Orca','plugins','local.cubesandbox','current'); d=open(p,encoding='utf-8').read().strip() if os.path.isfile(p) else ''; c.append(os.path.join(os.path.dirname(p),d,'mcp','launch.py')) if d else None; c.append(os.path.join(h,'.orca','bots','bot','orca-cubesandbox','mcp','launch.py')); s=next((x for x in c if os.path.isfile(x)),None); (sys.stderr.write('cubesandbox MCP launcher not found\\n'), sys.exit(2)) if s is None else None; sys.argv[0]=s; runpy.run_path(s, run_name='__main__')"
-        ],
-        "env": {
-          "E2B_API_URL": "http://127.0.0.1:23000",
-          "CUBE_TEMPLATE_ID": "tpl-4649fc431a6f4ffe838591a0",
-          "CUBE_PROXY_URL": "http://127.0.0.1"
-        }
+          "exec(\"\\nimport json,os,runpy,sys\\nroots=[]\\noverride=(os.environ.get('ORCA_USER_DATA_PATH') or '').strip()\\nif override:\\n    roots.append(os.path.join(override,'plugins'))\\nhome=os.path.expanduser('~')\\nif sys.platform=='darwin':\\n    roots.append(os.path.join(home,'Library','Application Support','orca','plugins'))\\nelif sys.platform=='win32':\\n    appdata=(os.environ.get('APPDATA') or '').strip()\\n    if appdata:\\n        roots.append(os.path.join(appdata,'orca','plugins'))\\nelse:\\n    xdg=(os.environ.get('XDG_CONFIG_HOME') or '').strip() or os.path.join(home,'.config')\\n    roots.append(os.path.join(xdg,'orca','plugins'))\\nmatches=[]\\nchecked=set()\\nfor root in roots:\\n    if not root or not os.path.isdir(root):\\n        continue\\n    try:\\n        root_key=os.path.normcase(os.path.realpath(root))\\n    except OSError:\\n        root_key=os.path.normcase(root)\\n    if root_key in checked:\\n        continue\\n    checked.add(root_key)\\n    try:\\n        names=os.listdir(root)\\n    except OSError:\\n        continue\\n    for name in names:\\n        plugin_dir=os.path.join(root,name)\\n        current=os.path.join(plugin_dir,'current')\\n        if not os.path.isdir(plugin_dir) or not os.path.isfile(current):\\n            continue\\n        try:\\n            hashname=open(current,encoding='utf-8').read().strip()\\n        except OSError:\\n            continue\\n        if (not hashname) or (os.path.sep in hashname) or (os.path.altsep and os.path.altsep in hashname) or hashname in ('.','..'):\\n            continue\\n        content=os.path.join(plugin_dir,hashname)\\n        manifest=os.path.join(content,'orca-plugin.json')\\n        launch=os.path.join(content,'mcp','launch.py')\\n        if not os.path.isdir(content) or not os.path.isfile(manifest) or not os.path.isfile(launch):\\n            continue\\n        try:\\n            data=json.load(open(manifest,encoding='utf-8'))\\n        except (OSError, ValueError):\\n            continue\\n        if isinstance(data,dict) and data.get('id')=='cubesandbox':\\n            try:\\n                launch_real=os.path.realpath(launch)\\n            except OSError:\\n                launch_real=launch\\n            if launch_real not in matches:\\n                matches.append(launch_real)\\nif not matches:\\n    sys.stderr.write('cubesandbox MCP launcher not found in Orca plugin directories\\\\n')\\n    sys.exit(2)\\nif len(matches)>1:\\n    sys.stderr.write('multiple cubesandbox plugin installs found; keep one install whose orca-plugin.json id is cubesandbox\\\\n')\\n    sys.exit(2)\\nscript=matches[0]\\nsys.argv[0]=script\\nrunpy.run_path(script, run_name='__main__')\\n\")"
+        ]
       }
     ]
   }

@@ -11,21 +11,60 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lib"))
 
-from cubesandbox import DEFAULT_COMMAND, CubeSandboxError, health, run_command  # noqa: E402
+from cubesandbox import (  # noqa: E402
+    DEFAULT_COMMAND,
+    CubeSandboxError,
+    health,
+    list_templates,
+    resolve_config,
+    run_command,
+)
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "cubesandbox", "version": "0.1.1"}
+SERVER_INFO = {"name": "cubesandbox", "version": "0.2.0"}
+
+OVERRIDE_PROPS = {
+    "apiUrl": {
+        "type": "string",
+        "description": "CubeAPI URL for this call. Overrides E2B_API_URL and CUBE_API_URL.",
+    },
+    "proxyUrl": {
+        "type": "string",
+        "description": "CubeProxy URL for this call. Overrides E2B_SANDBOX_URL and CUBE_PROXY_URL.",
+    },
+    "templateId": {
+        "type": "string",
+        "description": "Template ID for this call. Overrides CUBE_TEMPLATE_ID and E2B_TEMPLATE_ID.",
+    },
+}
 
 TOOLS = [
     {
         "name": "cubesandbox_health",
-        "description": "Check whether the local CubeSandbox CubeAPI is healthy.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Check whether the configured CubeSandbox CubeAPI is healthy.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "apiUrl": OVERRIDE_PROPS["apiUrl"],
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cubesandbox_list_templates",
+        "description": "List templates on the configured CubeSandbox cluster.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "apiUrl": OVERRIDE_PROPS["apiUrl"],
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "cubesandbox_run_command",
         "description": (
-            "Create a sandbox from the ready template, run one command, return stdout, "
+            "Create a sandbox from the selected template, run one command, return stdout, "
             "stderr, and exit code, then delete the sandbox even if the command fails."
         ),
         "inputSchema": {
@@ -39,6 +78,9 @@ TOOLS = [
                     "type": "number",
                     "description": "Command timeout in seconds. Defaults to 60.",
                 },
+                "apiUrl": OVERRIDE_PROPS["apiUrl"],
+                "proxyUrl": OVERRIDE_PROPS["proxyUrl"],
+                "templateId": OVERRIDE_PROPS["templateId"],
             },
             "additionalProperties": False,
         },
@@ -112,13 +154,42 @@ def _tool_text(payload: dict, is_error: bool = False) -> dict:
     }
 
 
+def _optional_str(arguments: dict, name: str) -> str | None:
+    value = arguments.get(name)
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _reject_secret_args(arguments: dict) -> None:
+    for key in arguments:
+        lowered = str(key).lower()
+        if "key" in lowered or "token" in lowered or "secret" in lowered or "password" in lowered:
+            raise CubeSandboxError("API keys and other secrets are not accepted as tool arguments")
+
+
 def _call_tool(name: str, arguments: dict) -> dict:
+    _reject_secret_args(arguments)
+    api_url = _optional_str(arguments, "apiUrl")
+    proxy_url = _optional_str(arguments, "proxyUrl")
+    template_id = _optional_str(arguments, "templateId")
     if name == "cubesandbox_health":
-        return _tool_text(health())
+        return _tool_text(health(api_url=api_url))
+    if name == "cubesandbox_list_templates":
+        cfg = resolve_config(api_url=api_url)
+        templates = list_templates(cfg)
+        return _tool_text({"apiUrl": cfg.api_url, "templates": templates})
     if name == "cubesandbox_run_command":
         command = arguments.get("command") or DEFAULT_COMMAND
         timeout = float(arguments.get("timeout") or 60)
-        result = run_command(command, timeout=timeout)
+        result = run_command(
+            command,
+            timeout=timeout,
+            api_url=api_url,
+            proxy_url=proxy_url,
+            template_id=template_id,
+        )
         result["sandboxDeleted"] = True
         return _tool_text(result, is_error=result.get("exitCode") != 0)
     raise CubeSandboxError("unknown tool: %s" % name)

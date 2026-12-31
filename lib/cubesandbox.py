@@ -1,4 +1,4 @@
-"""Local CubeSandbox client. Uses the E2B-compatible HTTP API and CubeProxy."""
+"""CubeSandbox client. Uses the E2B-compatible HTTP API and CubeProxy."""
 
 from __future__ import annotations
 
@@ -12,9 +12,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-DEFAULT_API_URL = "http://127.0.0.1:23000"
-DEFAULT_TEMPLATE_ID = "tpl-4649fc431a6f4ffe838591a0"
-DEFAULT_PROXY_URL = "http://127.0.0.1"
+DEFAULT_API_URL = "http://127.0.0.1:3000"
 DEFAULT_COMMAND = "uname -a"
 ENVD_PORT = "49983"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -24,28 +22,62 @@ class CubeSandboxError(RuntimeError):
     pass
 
 
-def _env(*names: str, default: str = "") -> str:
+class ClusterConfig(object):
+    def __init__(
+        self,
+        api_url: str,
+        proxy_url: str,
+        template_id: Optional[str],
+        api_key: str,
+    ) -> None:
+        self.api_url = api_url
+        self.proxy_url = proxy_url
+        self.template_id = template_id
+        self.api_key = api_key
+
+
+def _env(*names: str) -> str:
     for name in names:
         value = os.environ.get(name)
         if value:
-            return value
-    return default
+            return value.strip()
+    return ""
 
 
-def api_url() -> str:
-    return _env("E2B_API_URL", "CUBE_API_URL", default=DEFAULT_API_URL).rstrip("/")
+def _normalize_url(url: str) -> str:
+    return url.strip().rstrip("/")
 
 
-def api_key() -> str:
-    return _env("E2B_API_KEY", "CUBE_API_KEY")
+def derive_proxy_url(api_url: str) -> str:
+    parsed = urlparse(api_url)
+    host = parsed.hostname
+    if not host:
+        raise CubeSandboxError(
+            "cannot derive CubeProxy URL from API URL %s; set E2B_SANDBOX_URL or CUBE_PROXY_URL"
+            % api_url
+        )
+    scheme = "https" if parsed.scheme == "https" else "http"
+    if ":" in host:
+        host = "[%s]" % host
+    return "%s://%s" % (scheme, host)
 
 
-def template_id() -> str:
-    return _env("CUBE_TEMPLATE_ID", "E2B_TEMPLATE_ID", default=DEFAULT_TEMPLATE_ID)
-
-
-def proxy_url() -> str:
-    return _env("E2B_SANDBOX_URL", "CUBE_PROXY_URL", default=DEFAULT_PROXY_URL).rstrip("/")
+def resolve_config(
+    api_url: Optional[str] = None,
+    proxy_url: Optional[str] = None,
+    template_id: Optional[str] = None,
+) -> ClusterConfig:
+    resolved_api = _normalize_url(api_url or _env("E2B_API_URL", "CUBE_API_URL") or DEFAULT_API_URL)
+    resolved_proxy = _normalize_url(
+        proxy_url or _env("E2B_SANDBOX_URL", "CUBE_PROXY_URL") or derive_proxy_url(resolved_api)
+    )
+    resolved_template = (template_id or _env("CUBE_TEMPLATE_ID", "E2B_TEMPLATE_ID") or "").strip() or None
+    return ClusterConfig(
+        api_url=resolved_api,
+        proxy_url=resolved_proxy,
+        template_id=resolved_template,
+        api_key=_env("E2B_API_KEY", "CUBE_API_KEY"),
+    )
 
 
 def _is_local(url: str) -> bool:
@@ -76,11 +108,10 @@ def _request(
         raise CubeSandboxError("request failed: %s" % exc.reason) from exc
 
 
-def _api_headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+def _api_headers(config: ClusterConfig, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     headers = {"Accept": "application/json"}
-    key = api_key()
-    if key:
-        headers["X-API-Key"] = key
+    if config.api_key:
+        headers["X-API-Key"] = config.api_key
     if extra:
         headers.update(extra)
     return headers
@@ -95,18 +126,91 @@ def _json_body(raw: bytes) -> Any:
         raise CubeSandboxError("invalid JSON from CubeAPI") from exc
 
 
-def health() -> Dict[str, Any]:
-    status, _, raw = _request(api_url() + "/health", headers=_api_headers(), timeout=15)
+def _as_config(
+    config: Optional[ClusterConfig] = None,
+    api_url: Optional[str] = None,
+    proxy_url: Optional[str] = None,
+    template_id: Optional[str] = None,
+) -> ClusterConfig:
+    if config is not None:
+        return config
+    return resolve_config(api_url=api_url, proxy_url=proxy_url, template_id=template_id)
+
+
+def health(
+    config: Optional[ClusterConfig] = None,
+    api_url: Optional[str] = None,
+) -> Dict[str, Any]:
+    cfg = _as_config(config, api_url=api_url)
+    status, _, raw = _request(cfg.api_url + "/health", headers=_api_headers(cfg), timeout=15)
     body = _json_body(raw) if raw else {}
     if status != 200:
-        raise CubeSandboxError("health check failed with HTTP %s" % status)
+        raise CubeSandboxError("health check failed with HTTP %s for %s" % (status, cfg.api_url))
     if not isinstance(body, dict):
         raise CubeSandboxError("health check returned a non-object body")
-    return body
+    result = dict(body)
+    result["apiUrl"] = cfg.api_url
+    return result
 
 
-def list_sandboxes() -> List[Dict[str, Any]]:
-    status, _, raw = _request(api_url() + "/sandboxes", headers=_api_headers(), timeout=20)
+def _template_items(body: Any) -> List[Dict[str, Any]]:
+    if isinstance(body, list):
+        items = body
+    elif isinstance(body, dict):
+        items = body.get("templates") or body.get("data") or []
+    else:
+        raise CubeSandboxError("list templates returned an unexpected body")
+    if not isinstance(items, list):
+        raise CubeSandboxError("list templates returned an unexpected body")
+    templates: List[Dict[str, Any]] = []
+    for item in items:
+        if isinstance(item, dict):
+            templates.append(item)
+    return templates
+
+
+def list_templates(
+    config: Optional[ClusterConfig] = None,
+    api_url: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    cfg = _as_config(config, api_url=api_url)
+    status, _, raw = _request(cfg.api_url + "/templates", headers=_api_headers(cfg), timeout=20)
+    body = _json_body(raw) if raw else []
+    if status != 200:
+        raise CubeSandboxError("list templates failed with HTTP %s for %s" % (status, cfg.api_url))
+    return _template_items(body)
+
+
+def _template_id_of(item: Dict[str, Any]) -> str:
+    value = item.get("templateID") or item.get("templateId") or item.get("id") or ""
+    return str(value).strip()
+
+
+def resolve_template_id(config: ClusterConfig) -> str:
+    if config.template_id:
+        return config.template_id
+    ready = []
+    for item in list_templates(config):
+        status = str(item.get("status") or "").upper()
+        template_id = _template_id_of(item)
+        if status == "READY" and template_id:
+            ready.append(template_id)
+    if len(ready) == 1:
+        return ready[0]
+    if not ready:
+        raise CubeSandboxError(
+            "no READY template found at %s; set CUBE_TEMPLATE_ID or E2B_TEMPLATE_ID"
+            % config.api_url
+        )
+    raise CubeSandboxError(
+        "multiple READY templates found at %s; set CUBE_TEMPLATE_ID or E2B_TEMPLATE_ID"
+        % config.api_url
+    )
+
+
+def list_sandboxes(config: Optional[ClusterConfig] = None) -> List[Dict[str, Any]]:
+    cfg = _as_config(config)
+    status, _, raw = _request(cfg.api_url + "/sandboxes", headers=_api_headers(cfg), timeout=20)
     body = _json_body(raw) if raw else []
     if status != 200:
         raise CubeSandboxError("list sandboxes failed with HTTP %s" % status)
@@ -119,10 +223,11 @@ def list_sandboxes() -> List[Dict[str, Any]]:
     raise CubeSandboxError("list sandboxes returned an unexpected body")
 
 
-def get_sandbox(sandbox_id: str) -> Optional[Dict[str, Any]]:
+def get_sandbox(sandbox_id: str, config: Optional[ClusterConfig] = None) -> Optional[Dict[str, Any]]:
+    cfg = _as_config(config)
     status, _, raw = _request(
-        api_url() + "/sandboxes/" + sandbox_id,
-        headers=_api_headers(),
+        cfg.api_url + "/sandboxes/" + sandbox_id,
+        headers=_api_headers(cfg),
         timeout=20,
     )
     if status == 404:
@@ -135,38 +240,48 @@ def get_sandbox(sandbox_id: str) -> Optional[Dict[str, Any]]:
     return body
 
 
-def create_sandbox(timeout_seconds: int = 60) -> Dict[str, Any]:
-    payload = json.dumps({"templateID": template_id(), "timeout": timeout_seconds}).encode("utf-8")
+def create_sandbox(timeout_seconds: int = 60, config: Optional[ClusterConfig] = None) -> Dict[str, Any]:
+    cfg = _as_config(config)
+    template_id = resolve_template_id(cfg)
+    payload = json.dumps({"templateID": template_id, "timeout": timeout_seconds}).encode("utf-8")
     status, _, raw = _request(
-        api_url() + "/sandboxes",
+        cfg.api_url + "/sandboxes",
         method="POST",
         data=payload,
-        headers=_api_headers({"Content-Type": "application/json"}),
+        headers=_api_headers(cfg, {"Content-Type": "application/json"}),
         timeout=90,
     )
     body = _json_body(raw) if raw else {}
     if status not in (200, 201) or not isinstance(body, dict) or not body.get("sandboxID"):
         raise CubeSandboxError("create sandbox failed with HTTP %s" % status)
+    if not body.get("templateID"):
+        body["templateID"] = template_id
     return body
 
 
-def delete_sandbox(sandbox_id: str) -> bool:
+def delete_sandbox(sandbox_id: str, config: Optional[ClusterConfig] = None) -> bool:
+    cfg = _as_config(config)
     status, _, _ = _request(
-        api_url() + "/sandboxes/" + sandbox_id,
+        cfg.api_url + "/sandboxes/" + sandbox_id,
         method="DELETE",
-        headers=_api_headers(),
+        headers=_api_headers(cfg),
         timeout=30,
     )
     if status not in (200, 204, 404):
         raise CubeSandboxError("delete sandbox failed with HTTP %s" % status)
-    return get_sandbox(sandbox_id) is None
+    return get_sandbox(sandbox_id, cfg) is None
 
 
-def wait_until_running(sandbox_id: str, timeout: float = 60) -> Dict[str, Any]:
+def wait_until_running(
+    sandbox_id: str,
+    timeout: float = 60,
+    config: Optional[ClusterConfig] = None,
+) -> Dict[str, Any]:
+    cfg = _as_config(config)
     deadline = time.time() + timeout
     last_state = None
     while time.time() < deadline:
-        info = get_sandbox(sandbox_id)
+        info = get_sandbox(sandbox_id, cfg)
         if info is None:
             raise CubeSandboxError("sandbox disappeared before it became running")
         last_state = info.get("state")
@@ -188,12 +303,18 @@ def _envd_headers(sandbox_id: str, access_token: Optional[str], extra: Optional[
     return headers
 
 
-def wait_for_envd(sandbox_id: str, access_token: Optional[str], timeout: float = 30) -> None:
+def wait_for_envd(
+    sandbox_id: str,
+    access_token: Optional[str],
+    timeout: float = 30,
+    config: Optional[ClusterConfig] = None,
+) -> None:
+    cfg = _as_config(config)
     deadline = time.time() + timeout
     last_status = None
     while time.time() < deadline:
         status, _, _ = _request(
-            proxy_url() + "/health",
+            cfg.proxy_url + "/health",
             headers=_envd_headers(sandbox_id, access_token),
             timeout=10,
         )
@@ -258,7 +379,9 @@ def run_in_sandbox(
     command: str,
     access_token: Optional[str] = None,
     timeout: float = 60,
+    config: Optional[ClusterConfig] = None,
 ) -> Dict[str, Any]:
+    cfg = _as_config(config)
     request = {
         "process": {
             "cmd": "/bin/bash",
@@ -278,7 +401,7 @@ def run_in_sandbox(
         },
     )
     status, _, raw = _request(
-        proxy_url() + "/process.Process/Start",
+        cfg.proxy_url + "/process.Process/Start",
         method="POST",
         data=_encode_connect_json(request),
         headers=headers,
@@ -315,28 +438,38 @@ def run_in_sandbox(
     return result
 
 
-def run_command(command: Optional[str] = None, timeout: float = 60) -> Dict[str, Any]:
+def run_command(
+    command: Optional[str] = None,
+    timeout: float = 60,
+    config: Optional[ClusterConfig] = None,
+    api_url: Optional[str] = None,
+    proxy_url: Optional[str] = None,
+    template_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    cfg = _as_config(config, api_url=api_url, proxy_url=proxy_url, template_id=template_id)
     cmd = command or DEFAULT_COMMAND
-    created = create_sandbox()
+    created = create_sandbox(config=cfg)
     sandbox_id = created["sandboxID"]
     access_token = created.get("envdAccessToken")
     deleted = False
     try:
-        info = wait_until_running(sandbox_id)
+        info = wait_until_running(sandbox_id, config=cfg)
         if not access_token:
             access_token = info.get("envdAccessToken")
-        wait_for_envd(sandbox_id, access_token)
-        result = run_in_sandbox(sandbox_id, cmd, access_token=access_token, timeout=timeout)
+        wait_for_envd(sandbox_id, access_token, config=cfg)
+        result = run_in_sandbox(sandbox_id, cmd, access_token=access_token, timeout=timeout, config=cfg)
         result.update(
             {
                 "ok": result["exitCode"] == 0,
                 "command": cmd,
                 "sandboxId": sandbox_id,
-                "templateId": created.get("templateID") or template_id(),
+                "templateId": created.get("templateID") or resolve_template_id(cfg),
+                "apiUrl": cfg.api_url,
+                "proxyUrl": cfg.proxy_url,
             }
         )
         return result
     finally:
-        deleted = delete_sandbox(sandbox_id)
+        deleted = delete_sandbox(sandbox_id, cfg)
         if not deleted:
             raise CubeSandboxError("sandbox %s was not deleted" % sandbox_id)

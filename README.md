@@ -1,57 +1,94 @@
-# CubeSandbox Orca 插件
+# CubeSandbox Orca plugin
 
-这个项目让 bot 在本机 CubeSandbox 里跑一条命令，并把结果拿回来。示例业务是：检查集群健康，从就绪模板创建 sandbox，执行一条命令，返回 stdout、stderr 和退出码，然后删除 sandbox。命令失败时也会删除。
+This plugin lets an Orca-launched agent talk to any CubeSandbox cluster: check health, list templates, create a sandbox, run one command, and return stdout, stderr, and the exit code. The sandbox is deleted even if the command fails.
 
-代码面向 GitHub 仓库 `witzwp/orca-cubesandbox`。示例业务由专门的 CubeSandbox bot 通过本插件的 MCP 工具执行。
+The sample business is: check health, create a sandbox, run one command, return the result, then delete the sandbox.
 
-## 目录
+## Cluster configuration
 
-- `orca-plugin.json`：Orca 插件清单，通过 `contributes.mcpServers` 提供本地 stdio MCP 服务
-- `mcp/launch.py`：从插件目录启动 MCP 服务，不依赖 agent 的当前工作目录
-- `mcp/server.py`：MCP 服务，工具为 `cubesandbox_health` 和 `cubesandbox_run_command`
-- `caller.py`：不安装插件也能跑同样业务的调用脚本
-- `lib/cubesandbox.py`：调用 CubeAPI 和 CubeProxy 的本地客户端
+The client reads cluster settings from the environment. Nothing secret belongs in the plugin manifest.
 
-## 指向本机集群
+| Setting | Environment variables | Default |
+| --- | --- | --- |
+| CubeAPI URL | `E2B_API_URL`, then `CUBE_API_URL` | `http://127.0.0.1:3000` |
+| API key | `E2B_API_KEY`, then `CUBE_API_KEY` | unset; no `X-API-Key` header is sent |
+| CubeProxy URL | `E2B_SANDBOX_URL`, then `CUBE_PROXY_URL` | derived from the API URL host |
+| Template | `CUBE_TEMPLATE_ID`, then `E2B_TEMPLATE_ID` | if unset, `GET /templates` on that cluster |
 
-本机 Lima 虚拟机 `cubesandbox` 已经在跑。从这台 Mac 访问：
+If the proxy URL is unset, the client uses `http://<api-host>` when the API URL is `http`, and `https://<api-host>` when the API URL is `https`. CubeProxy normally listens on port 80 for HTTP and 443 for HTTPS. Set `E2B_SANDBOX_URL` or `CUBE_PROXY_URL` when the proxy is on another host or port.
 
-- CubeAPI：`http://127.0.0.1:23000`
-- CubeProxy：`http://127.0.0.1`（Lima 已把 guest 的 80 端口转到本机）
-- 就绪模板：`tpl-4649fc431a6f4ffe838591a0`
+If the template ID is unset, the client calls `GET /templates`. It uses the template when exactly one template has status `READY`. If none or more than one READY template exists, the call fails and names `CUBE_TEMPLATE_ID`.
 
-客户端从环境变量读取配置：
+Requests to `localhost`, `127.0.0.1`, and `::1` skip the local HTTP proxy. Other URLs use the normal proxy settings.
 
-- `E2B_API_URL`：CubeAPI 地址，默认 `http://127.0.0.1:23000`
-- `E2B_API_KEY`：API key。未设置时不发送 `X-API-Key`
-- `CUBE_TEMPLATE_ID`：模板 ID，默认上面的就绪模板
-- `CUBE_PROXY_URL` 或 `E2B_SANDBOX_URL`：CubeProxy 地址，默认 `http://127.0.0.1`
+Do not put an API key in the manifest, source, README examples, logs, or MCP tool arguments.
 
-访问 `127.0.0.1` 时客户端会绕过本机 HTTP 代理。不要把 API key 或其他密钥写进源码、README 或日志。MCP 清单里的 `env` 只放上述非机密默认值。
+### This Mac's Lima cluster
 
-## bot 怎么调用
+The Lima development cluster on this Mac is not on CubeSandbox's usual local port 3000:
 
-专用 bot 执行示例业务：在 sandbox 里跑一条命令并返回结果。插件还没装好时，直接跑调用脚本：
+- CubeAPI: `http://127.0.0.1:23000`
+- CubeProxy: `http://127.0.0.1`
+- One READY template is currently published by that cluster
+
+```sh
+export no_proxy=127.0.0.1,localhost
+export E2B_API_URL=http://127.0.0.1:23000
+export CUBE_PROXY_URL=http://127.0.0.1
+```
+
+Leave `CUBE_TEMPLATE_ID` unset to use template discovery, or set it if the cluster later has more than one READY template.
+
+### A usual local CubeSandbox
+
+```sh
+export E2B_API_URL=http://127.0.0.1:3000
+```
+
+If that cluster needs a key, set `E2B_API_KEY` in the process environment. Do not write the key into a file in this repository.
+
+### A remote cluster
+
+```sh
+export E2B_API_URL=http://cube.example:3000
+export E2B_SANDBOX_URL=http://cube.example
+```
+
+Set `E2B_API_KEY` only in the environment when the cluster requires it. Set `CUBE_TEMPLATE_ID` when the cluster has zero or several READY templates.
+
+## MCP tools
+
+After the plugin is installed and approved, agents with host MCP servers enabled can call:
+
+- `cubesandbox_health` — optional `apiUrl`
+- `cubesandbox_list_templates` — optional `apiUrl`
+- `cubesandbox_run_command` — optional `command` (default `uname -a`), `timeout`, `apiUrl`, `proxyUrl`, and `templateId`
+
+The MCP server reads the API key from the environment. Tool arguments cannot carry a key.
+
+Health output includes the API URL that was checked.
+
+The MCP start command does not depend on the agent working directory. It looks through Orca's plugin directories for the install whose `orca-plugin.json` `id` is `cubesandbox`, then runs that install's `mcp/launch.py`. A source checkout can also be started with an absolute path to `mcp/launch.py`.
+
+The server accepts both newline-delimited JSON and Content-Length stdio framing.
+
+## Caller script
+
+The same client rules work without installing the plugin:
 
 ```sh
 python3 caller.py
 python3 caller.py 'uname -a'
+python3 caller.py --api-url http://127.0.0.1:3000 --proxy-url http://127.0.0.1 --template-id tpl-example
+python3 caller.py --list-templates
 ```
 
-脚本把结果打成 JSON，默认命令是 `uname -a`。
+The script prints JSON. `--api-url`, `--proxy-url`, and `--template-id` override the environment for that run.
 
-插件安装后，打开了 Your MCP servers 的 agent 会看到：
-
-- `cubesandbox_health`
-- `cubesandbox_run_command`，参数 `command` 可选，默认 `uname -a`
-
-MCP 服务自己从环境读取 API 地址和 key。清单里的 `env` 不含密钥。启动命令不依赖当前工作目录，并同时支持按行分隔的 JSON 和 Content-Length 两种 stdio 帧格式。
-
-## 本地检查
+## Validate
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin validate .
-python3 caller.py
+orca plugin validate .
 ```
 
-插件文件变更后，需要所有者重新批准，Orca 才会安装新版本。
+Orca asks for approval before it loads a plugin that contributes MCP servers.
