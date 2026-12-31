@@ -40,7 +40,7 @@ Do not put this Mac's Lima MCP addresses in the public plugin manifest. `orca-pl
 
 Orca stores MCP `args` as written and does not rewrite a relative script path to the plugin directory. `orca plugin validate` also rejects an `mcpServers` args entry that is not a single line.
 
-The committed start command is a short single-line `python3 -c` locator that finds `mcp/bootstrap.py` in Orca plugin directories and runs it. It does not use `exec` or lambda helpers. `mcp/bootstrap.py` owns the robust search: it skips unreadable or incomplete neighbor plugins, reads each `orca-plugin.json` `id`, selects the unique install whose `id` is `cubesandbox`, and runs that install's `mcp/launch.py`. A source checkout can still be started with an absolute path to `mcp/launch.py`.
+The committed start command is a short single-line `python3 -c` locator. It reads each plugin directory's `current` content hash, reads that install's `orca-plugin.json` `id`, and runs `mcp/bootstrap.py` only from a current install whose `id` is `cubesandbox`. It ignores leftover content-hash folders, skips missing, unreadable, or invalid neighbor plugins, and does not use `exec` or lambda helpers. `mcp/bootstrap.py` owns the robust unique-install search and runs that install's `mcp/launch.py`. A source checkout can still be started with an absolute path to `mcp/launch.py`.
 
 ## Pull requests
 

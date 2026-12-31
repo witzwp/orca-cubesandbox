@@ -8,8 +8,9 @@ Quality release for community open-source listing.
 
 - Add this repository's `CONTRIBUTING.md`, `SECURITY.md`, and `CHANGELOG.md`.
 - Move the MCP plugin finder out of the `orca-plugin.json` start command and into `mcp/bootstrap.py`.
-- Use a short single-line `python3 -c` locator in the manifest that finds `mcp/bootstrap.py` in Orca plugin directories and runs it, without `exec` or lambda helpers.
-- Keep the robust unique-install search in `mcp/bootstrap.py`, which reads each `orca-plugin.json` `id` and skips unreadable or incomplete neighbor plugins.
+- Use a short single-line `python3 -c` locator in the manifest that reads each plugin directory's `current` content hash and `orca-plugin.json` `id`, then runs `mcp/bootstrap.py` only from a current cubesandbox install.
+- Ignore leftover content-hash folders, and skip missing, unreadable, or invalid neighbor plugins without `exec` or lambda helpers.
+- Keep the robust unique-install search in `mcp/bootstrap.py`, which reads each current `orca-plugin.json` `id` and fails when zero or multiple cubesandbox installs exist.
 - Keep the MCP start path independent of the agent working directory, and keep `mcp/launch.py` working for a source checkout started by absolute path.
 - Add unit tests for the bootstrap finder: one match, no match, and multiple matches.
 - Add GitHub Actions CI, unit tests, ruff, and commit-quality checks.
