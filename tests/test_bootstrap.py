@@ -14,15 +14,20 @@ MANIFEST_PATH = os.path.join(ROOT, "orca-plugin.json")
 BOOTSTRAP_PATH = os.path.join(ROOT, "mcp", "bootstrap.py")
 
 
-def _write_install(root, folder, plugin_id, hashname="contenthash"):
+def _write_install(root, folder, plugin_id, hashname="contenthash", pretty=False):
     plugin_dir = os.path.join(root, folder)
     content = os.path.join(plugin_dir, hashname)
     mcp_dir = os.path.join(content, "mcp")
     os.makedirs(mcp_dir)
     with open(os.path.join(plugin_dir, "current"), "w", encoding="utf-8") as handle:
         handle.write(hashname + "\n")
+    manifest = {"manifestVersion": 2, "name": folder, "id": plugin_id}
     with open(os.path.join(content, "orca-plugin.json"), "w", encoding="utf-8") as handle:
-        json.dump({"id": plugin_id, "manifestVersion": 2}, handle)
+        if pretty:
+            json.dump(manifest, handle, indent=2)
+            handle.write("\n")
+        else:
+            json.dump(manifest, handle)
     launch = os.path.join(mcp_dir, "launch.py")
     with open(launch, "w", encoding="utf-8") as handle:
         handle.write("# launcher placeholder\n")
@@ -35,7 +40,7 @@ def _manifest_start_command():
     return manifest["contributes"]["mcpServers"][0]["args"]
 
 
-def test_manifest_start_args_are_single_json_line_without_exec():
+def test_manifest_start_args_are_short_single_line_locator():
     with open(MANIFEST_PATH, encoding="utf-8") as handle:
         raw = handle.read()
     args = _manifest_start_command()
@@ -43,28 +48,27 @@ def test_manifest_start_args_are_single_json_line_without_exec():
     command = args[1]
     assert "\n" not in command
     assert "exec(" not in command
+    assert "lambda" not in command
     compile(command, "orca-plugin.json", "exec")
     command_lines = [
-        line for line in raw.splitlines() if "plugin_roots" in line and "runpy.run_path" in line
+        line
+        for line in raw.splitlines()
+        if "bootstrap_candidates" in line and "runpy.run_path" in line
     ]
     assert len(command_lines) == 1
     assert "\n" not in command_lines[0]
 
 
-def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
+def test_manifest_start_finds_pretty_printed_manifest_beside_broken_neighbor(tmp_path):
     user_data = tmp_path / "userdata"
     plugins = user_data / "plugins"
     plugins.mkdir(parents=True)
 
     broken_dir = plugins / "broken.plugin"
     broken_content = broken_dir / "hash-broken"
-    (broken_content / "mcp").mkdir(parents=True)
+    broken_content.mkdir(parents=True)
     (broken_dir / "current").write_text("hash-broken\n", encoding="utf-8")
     (broken_content / "orca-plugin.json").write_text("{not-json", encoding="utf-8")
-    (broken_content / "mcp" / "bootstrap.py").write_text(
-        "raise SystemExit('broken neighbor must not run')\n",
-        encoding="utf-8",
-    )
 
     unreadable_dir = plugins / "unreadable.plugin"
     unreadable_content = unreadable_dir / "hash-unreadable"
@@ -72,11 +76,7 @@ def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
     current_path = unreadable_dir / "current"
     current_path.write_text("hash-unreadable\n", encoding="utf-8")
     (unreadable_content / "orca-plugin.json").write_text(
-        '{"id": "other-plugin"}\n',
-        encoding="utf-8",
-    )
-    (unreadable_content / "mcp" / "bootstrap.py").write_text(
-        "raise SystemExit('unreadable neighbor must not run')\n",
+        '{\n  "id": "other-plugin"\n}\n',
         encoding="utf-8",
     )
 
@@ -85,7 +85,7 @@ def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
     (valid_content / "mcp").mkdir(parents=True)
     (valid_dir / "current").write_text("hash-valid\n", encoding="utf-8")
     (valid_content / "orca-plugin.json").write_text(
-        '{"id": "cubesandbox", "manifestVersion": 2}\n',
+        '{\n  "manifestVersion": 2,\n  "name": "CubeSandbox",\n  "id": "cubesandbox"\n}\n',
         encoding="utf-8",
     )
     shutil.copy(BOOTSTRAP_PATH, valid_content / "mcp" / "bootstrap.py")
@@ -95,6 +95,7 @@ def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
     )
 
     current_path.chmod(0)
+    unreadable_dir.chmod(0)
     try:
         env = os.environ.copy()
         env["HOME"] = str(tmp_path / "home")
@@ -112,6 +113,7 @@ def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
             check=False,
         )
     finally:
+        unreadable_dir.chmod(0o755)
         current_path.chmod(0o644)
 
     assert proc.returncode == 0, proc.stderr.decode("utf-8")
@@ -121,7 +123,7 @@ def test_manifest_start_skips_broken_neighbor_plugin(tmp_path):
 def test_bootstrap_finder_one_match(tmp_path):
     root = str(tmp_path / "plugins")
     os.makedirs(root)
-    expected = _write_install(root, "local.cubesandbox", "cubesandbox")
+    expected = _write_install(root, "local.cubesandbox", "cubesandbox", pretty=True)
     _write_install(root, "other.plugin", "other-plugin")
 
     matches = bootstrap.find_launches([root])
@@ -151,3 +153,18 @@ def test_bootstrap_finder_multiple_matches(tmp_path):
     with pytest.raises(SystemExit) as exc:
         bootstrap.resolve_launch([root])
     assert exc.value.code == 2
+
+
+def test_bootstrap_finder_skips_broken_neighbor(tmp_path):
+    root = str(tmp_path / "plugins")
+    os.makedirs(root)
+    expected = _write_install(root, "local.cubesandbox", "cubesandbox", pretty=True)
+    broken = os.path.join(root, "broken.plugin", "hash-broken")
+    os.makedirs(broken)
+    with open(os.path.join(root, "broken.plugin", "current"), "w", encoding="utf-8") as handle:
+        handle.write("hash-broken\n")
+    with open(os.path.join(broken, "orca-plugin.json"), "w", encoding="utf-8") as handle:
+        handle.write("{not-json")
+
+    matches = bootstrap.find_launches([root])
+    assert matches == [expected]
